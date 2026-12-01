@@ -1,5 +1,7 @@
 # RIS Nexus
 
+[![CI](https://github.com/iere4296-afk/RIS_Nexus_Marshal/actions/workflows/ci.yml/badge.svg)](https://github.com/iere4296-afk/RIS_Nexus_Marshal/actions/workflows/ci.yml)
+
 AI-powered **Remote Interpretation Services (RIS) Operations ERP** — built from scratch (no Odoo,
 ERPNext, Frappe, n8n or any low-code platform) for The Kreative Company's driving-translation
 examination business in Dubai.
@@ -13,7 +15,7 @@ examination business in Dubai.
 | Auth | JWT bearer tokens, PBKDF2 password hashing, role→scope RBAC |
 | Background work | Native DB-backed job queue (idempotency keys, retry, dead-letter) |
 | AI/automation | Native, deterministic: grounded read-only assistant, template-based booking intake extraction, result auto-matching, rule engines (eligibility, device health, investigations) |
-| Tests | pytest (81 tests), ruff lint, Next.js production build |
+| Tests | pytest (139 tests), ruff lint, Next.js production build, GitHub Actions CI |
 
 ## Modules (blueprint M01–M32)
 

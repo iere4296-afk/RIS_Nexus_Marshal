@@ -106,6 +106,17 @@ First run failed collection: `from tests.conftest import auth_header` resolved l
 `python -m pytest` puts the working directory on `sys.path`, but not under bare `pytest` in CI.
 Fixed by adding `tests/__init__.py`. Latest run: both jobs green.
 
+## Admin governance UI + live endpoint smoke
+
+- `frontend/app/(app)/admin/page.tsx` now includes **Data governance & retention** (policy list,
+  create-policy form, run-evaluation with result summary) and **Legal holds** (place, list,
+  release) — wired to the M32 admin endpoints.
+- `npm run build` clean; 13 routes compile.
+- Live API smoke (uvicorn + urllib, admin role): login 200 · `GET /admin/retention/policies` 200 ·
+  `POST` create policy 201 (versioned) · invalid data class 422 · `POST /admin/retention/evaluate`
+  200 with per-class stats · `POST /admin/legal-holds` 201 `ACTIVE` · release 200 `RELEASED` ·
+  unauthenticated `GET` 401.
+
 ## Not executed in sandbox
 
 - `docker compose up` — no Docker daemon in this sandbox; compose file, Dockerfiles and health
