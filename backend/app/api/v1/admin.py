@@ -201,3 +201,93 @@ def migration_commit(batch_id: uuid.UUID, request: Request, db: Session = Depend
         raise HTTPException(422, str(exc)) from None
     db.commit()
     return result
+
+
+# ---- Data governance & retention (M32) ----
+
+
+class RetentionPolicyBody(BaseModel):
+    data_class: str
+    duration_days: int
+    approval: str = ""
+
+
+@router.get("/admin/retention/policies")
+def list_retention_policies(db: Session = Depends(get_db),
+                            user=Depends(require_roles("ADMIN"))):
+    from app.services.governance import latest_policies
+    return [
+        {"id": str(p.id), "data_class": p.data_class, "version": p.version,
+         "duration_days": p.duration_days, "approval": p.approval}
+        for p in latest_policies(db)
+    ]
+
+
+@router.post("/admin/retention/policies", status_code=201)
+def create_retention_policy(body: RetentionPolicyBody, request: Request,
+                            db: Session = Depends(get_db),
+                            user=Depends(require_roles("ADMIN"))):
+    from app.services.governance import create_policy
+    try:
+        policy = create_policy(db, body.data_class, body.duration_days,
+                               body.approval, actor_request=request)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    db.commit()
+    return {"id": str(policy.id), "data_class": policy.data_class,
+            "version": policy.version, "duration_days": policy.duration_days}
+
+
+@router.post("/admin/retention/evaluate")
+def evaluate_retention(request: Request, db: Session = Depends(get_db),
+                       user=Depends(require_roles("ADMIN"))):
+    from app.services.governance import evaluate_retention
+    result = evaluate_retention(db, actor_request=request)
+    db.commit()
+    return result
+
+
+@router.get("/admin/legal-holds")
+def list_legal_holds(db: Session = Depends(get_db),
+                     user=Depends(require_roles("ADMIN"))):
+    from app.models.iam import LegalHold
+    rows = db.execute(select(LegalHold).order_by(LegalHold.created_at.desc()).limit(200)).scalars().all()
+    return [
+        {"id": str(h.id), "entity_type": h.entity_type, "entity_id": h.entity_id,
+         "reason": h.reason, "state": h.state, "created_at": h.created_at}
+        for h in rows
+    ]
+
+
+class LegalHoldBody(BaseModel):
+    entity_type: str
+    entity_id: str
+    reason: str = ""
+
+
+@router.post("/admin/legal-holds", status_code=201)
+def place_legal_hold(body: LegalHoldBody, request: Request,
+                     db: Session = Depends(get_db),
+                     user=Depends(require_roles("ADMIN"))):
+    from app.services.governance import place_legal_hold
+    try:
+        hold = place_legal_hold(db, body.entity_type, body.entity_id, body.reason,
+                                actor_request=request)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    db.commit()
+    return {"id": str(hold.id), "entity_type": hold.entity_type,
+            "entity_id": hold.entity_id, "state": hold.state}
+
+
+@router.post("/admin/legal-holds/{hold_id}/release")
+def release_legal_hold(hold_id: uuid.UUID, request: Request,
+                       db: Session = Depends(get_db),
+                       user=Depends(require_roles("ADMIN"))):
+    from app.services.governance import release_legal_hold
+    try:
+        hold = release_legal_hold(db, hold_id, actor_request=request)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from None
+    db.commit()
+    return {"id": str(hold.id), "state": hold.state}

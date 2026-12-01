@@ -7,15 +7,16 @@ import pgserver
 import pytest
 from sqlalchemy.orm import sessionmaker
 
+_PGDATA = os.environ.get("RIS_TEST_PGDATA", "/workspace/.pgdata")
 _TEST_DB = f"ris_test_{uuid.uuid4().hex[:10]}"
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _pg_server():
-    server = pgserver.get_server("/workspace/.pgdata")
+    server = pgserver.get_server(_PGDATA)
     server.psql(f"DROP DATABASE IF EXISTS {_TEST_DB}")
     server.psql(f"CREATE DATABASE {_TEST_DB}")
-    url = f"postgresql+psycopg2://postgres@/{_TEST_DB}?host=/workspace/.pgdata"
+    url = f"postgresql+psycopg2://postgres@/{_TEST_DB}?host={_PGDATA}"
     os.environ["RIS_DATABASE_URL"] = url
     from app.core.config import get_settings
     get_settings.cache_clear()

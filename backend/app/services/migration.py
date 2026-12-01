@@ -1,6 +1,14 @@
-"""Historical migration (M30) — dry-run staging then controlled commit."""
+"""Historical migration (M30) — dry-run staging then controlled commit.
+
+Idempotent per source content: the same row set stages to the same batch.
+Every row is validated against the live registry before commit; invalid rows
+are flagged NEEDS_REVIEW and never inserted. Duplicates of an external booking
+reference are refused (one source exam -> one migrated exam).
+"""
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from datetime import datetime
 
@@ -9,11 +17,67 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import audit
 from app.models.iam import MigrationBatch, MigrationRow
+from app.models.ops import ExamSourceLink
+from app.models.registry import Centre, ExamType, Language
+
+
+def _source_hash(rows: list[dict]) -> str:
+    canonical = json.dumps(rows, sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _validate_row(db: Session, row: dict, seen_refs: set[str]) -> tuple[str, str]:
+    """Return (mapping_state, issue) without touching operational tables."""
+    problems: list[str] = []
+
+    tfn = str(row.get("tfn", "")).strip()
+    if not tfn or not tfn.isdigit():
+        problems.append("missing or non-numeric TFN")
+
+    try:
+        datetime.fromisoformat(f"{row['date']}T{row.get('time', '09:00')}:00")
+    except (KeyError, ValueError, TypeError):
+        problems.append("missing or unparseable exam date")
+
+    for field, model in (("centre_id", Centre), ("language_id", Language),
+                         ("exam_type_id", ExamType)):
+        raw = str(row.get(field, "")).strip()
+        try:
+            oid = uuid.UUID(raw)
+        except ValueError:
+            problems.append(f"invalid {field}")
+            continue
+        if db.get(model, oid) is None:
+            problems.append(f"unknown {field}")
+
+    ref = str(row.get("ref", "")).strip()
+    if ref:
+        if ref in seen_refs:
+            problems.append("duplicate external booking reference within batch")
+        elif db.execute(
+            select(ExamSourceLink.id).where(ExamSourceLink.external_booking_ref == ref)
+        ).scalar_one_or_none() is not None:
+            problems.append("external booking reference already migrated")
+        seen_refs.add(ref)
+
+    return ("NEEDS_REVIEW" if problems else "MAPPED", "; ".join(problems))
 
 
 def dry_run(db: Session, rows: list[dict], actor_request=None) -> dict:
+    source_hash = _source_hash(rows)
+    existing = db.execute(
+        select(MigrationBatch).where(
+            MigrationBatch.source_hash == source_hash,
+            MigrationBatch.mode == "DRY_RUN",
+        )
+    ).scalar_one_or_none()
+    if existing:
+        return {"batch_id": str(existing.id), "rows": existing.row_count,
+                "issues": existing.error_count, "status": existing.status,
+                "mode": existing.mode, "idempotent": True}
+
     batch = MigrationBatch(
-        source_hash=f"dry:{uuid.uuid4().hex}",
+        source_hash=source_hash,
         mode="DRY_RUN",
         status="STAGED",
         row_count=len(rows),
@@ -21,17 +85,10 @@ def dry_run(db: Session, rows: list[dict], actor_request=None) -> dict:
     db.add(batch)
     db.flush()
     issues = 0
+    seen_refs: set[str] = set()
     for i, row in enumerate(rows, start=1):
-        mapping_state = "MAPPED"
-        problem = ""
-        tfn = str(row.get("tfn", "")).strip()
-        if not tfn or not tfn.isdigit():
-            mapping_state = "NEEDS_REVIEW"
-            problem = "missing or non-numeric TFN"
-            issues += 1
-        if not row.get("date"):
-            mapping_state = "NEEDS_REVIEW"
-            problem = (problem + "; " if problem else "") + "missing exam date"
+        mapping_state, problem = _validate_row(db, row, seen_refs)
+        if mapping_state != "MAPPED":
             issues += 1
         db.add(MigrationRow(
             batch_id=batch.id,
@@ -44,13 +101,15 @@ def dry_run(db: Session, rows: list[dict], actor_request=None) -> dict:
     audit(db, actor_request, "migration.dry_run", "migration_batch", batch.id,
           {"rows": len(rows), "issues": issues})
     return {"batch_id": str(batch.id), "rows": len(rows), "issues": issues,
-            "status": batch.status, "mode": batch.mode}
+            "status": batch.status, "mode": batch.mode, "idempotent": False}
 
 
 def commit(db: Session, batch_id: uuid.UUID, actor_request=None) -> dict:
     batch = db.get(MigrationBatch, batch_id)
     if batch is None:
         raise ValueError("batch not found")
+    if batch.mode == "COMMIT" and batch.status == "COMMITTED":
+        raise ValueError("batch already committed")
     if batch.mode == "DRY_RUN" and batch.error_count and batch.row_count == batch.error_count:
         raise ValueError("all rows need review; commit refused")
     rows = db.execute(

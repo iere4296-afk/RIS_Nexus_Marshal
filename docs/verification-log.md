@@ -11,7 +11,13 @@ Command:
 cd backend && python -m pytest tests/ -p no:warnings
 ```
 
-Result (latest run, after all fixes in this phase):
+Result (latest run, M30/M32 phase):
+
+```
+136 passed, 3 skipped
+```
+
+Result (initial run, after first fix phase):
 
 ```
 77 passed, 4 skipped in 10.55s
@@ -66,6 +72,27 @@ Result: compiled successfully — 13 routes, first-load JS shared 87.3 kB:
 | Three finance routes double-prefixed (`/v1/finance/finance/...`) | route paths repeated the router prefix | corrected route paths in `app/api/v1/finance.py` |
 | `test_staged_import_dry_run_then_commit` relied on seed exams | seed-dependent tests are fragile | test creates its own examination inline |
 | Investigation tests passed FK-invalid trigger ids | random UUIDs instead of real `result_revisions` rows | tests create real revisions via `_revise` helper |
+
+## M30/M32 completion phase (governance + historical migration)
+
+New coverage — `backend/tests/test_governance_migration.py` (10 tests, all passing):
+
+- Migration dry-run flags invalid TFN digits, unparseable dates, unknown centre/language/exam-type
+  UUIDs, and duplicate external booking refs (within batch and against `ExamSourceLink` history).
+- Dry-run is idempotent per content hash; re-dry-run of identical batch reuses the staged batch.
+- Commit creates `Examination` + `ExamSourceLink` rows for clean rows, skips review rows, and
+  refuses a batch containing any review rows; commit is non-repeatable.
+- Retention: `evaluate_retention` flags recordings older than the policy cutoff as
+  `EXPIRE_ELIGIBLE`, skips recordings under an ACTIVE legal hold, and releasing the hold unblocks
+  flagging on the next evaluation.
+- Governance: retention policies are versioned per data class; invalid data class or non-positive
+  duration rejected.
+
+Bug found and fixed during this phase:
+
+| Symptom | Root cause | Fix |
+|---|---|---|
+| Retention stats counted flagged rows but DB rows stayed `KEEP` | `evaluate_retention` mutated rows while streaming a `.scalars()` cursor and never flushed; the caller's `db.refresh()` reloaded stale DB state, discarding the pending change (SQLAlchemy `refresh()` does not autoflush) | materialize candidates with `.scalars().all()` and `db.flush()` after the loop in `app/services/governance.py` |
 
 ## Not executed in sandbox
 

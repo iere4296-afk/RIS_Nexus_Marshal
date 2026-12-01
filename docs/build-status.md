@@ -43,9 +43,9 @@
 | M27 | CEO AI assistant | IMPLEMENTED | `app/services/assistant.py`, `app/api/v1/admin.py` | `test_api.py::test_assistant_query_grounded` | grounded read-only typed tools only, no SQL path |
 | M28 | Administration & access | IMPLEMENTED | `app/core/security.py`, `app/api/v1/admin.py` | `test_api.py` (RBAC matrix) | roles→scopes, policy versions, integration gates |
 | M29 | Audit, exports & reporting | IMPLEMENTED | `app/core/audit.py`, `app/api/v1/admin.py` | `test_api.py::test_audit_trail_readable_by_ceo_and_admin` | append-only audit events |
-| M30 | Historical migration | PARTIAL | `app/services/migration.py`, `app/api/v1/admin.py` | — | dry-run + commit staging; no bulk legacy import yet |
+| M30 | Historical migration | IMPLEMENTED | `app/services/migration.py`, `app/api/v1/admin.py` | `test_governance_migration.py` | content-hash idempotent dry-run + commit; FK validation, duplicate-ref detection, non-repeatable commit |
 | M31 | Integration ops & job control | IMPLEMENTED | `app/worker/jobs.py`, `app/worker/runner.py`, `app/api/v1/admin.py` | `test_api.py::test_admin_integrations_gate_defaults` | durable queue, retries, run-now |
-| M32 | Data governance & retention | PARTIAL | `app/models/governance.py` | — | retention policies, legal holds |
+| M32 | Data governance & retention | IMPLEMENTED | `app/services/governance.py`, `app/models/governance.py`, `app/api/v1/admin.py` | `test_governance_migration.py` | versioned retention policies, legal holds, expire-eligibility flagging (flags, never deletes) |
 
 ## Non-functional / cross-cutting
 
@@ -79,5 +79,7 @@
 - Exact quarterly transfer dates & corrected-invoice cutoff policy remain finance configuration
   gates (§8.3) — implemented as configurable policy with fail-to-review defaults.
 - Live Microsoft/MDM/AI calls disabled; ADR 0003 in `docs/decisions/0000-index.md` records the gates.
-- M30/M32 remain PARTIAL by design for the MVP boundary (staging exists; bulk legacy import and
-  retention enforcement deferred).
+- M30/M32 are now IMPLEMENTED: content-hash idempotent migration staging/commit and retention
+  policy evaluation with legal-hold protection (`tests/test_governance_migration.py`, 10 tests).
+  Retention flagging marks recordings `EXPIRE_ELIGIBLE` but never deletes; actual purge remains a
+  manual, approval-gated runbook action by design.
