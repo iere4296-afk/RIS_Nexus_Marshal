@@ -1,0 +1,24 @@
+# dependencies / build
+node_modules/
+.next/
+out/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+
+# local databases / runtime
+.pgdata/
+*.log
+.DS_Store
+
+# env & secrets
+.env
+.env.local
+.env.*.local
+
+# next.js generated
+next-env.d.ts
+tsconfig.tsbuildinfo

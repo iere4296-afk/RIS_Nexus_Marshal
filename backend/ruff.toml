@@ -1,0 +1,13 @@
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["F", "E", "W", "I", "UP", "B", "RUF"]
+ignore = [
+    "B008", # function-call-in-default-argument: FastAPI Depends() idiom
+    "UP007", # X | Y unions kept for runtime compatibility in places
+]
+
+[lint.per-file-ignores]
+"migrations/versions/*" = ["E501", "I001", "F401"]
+"tests/*" = ["B017", "RUF012"]

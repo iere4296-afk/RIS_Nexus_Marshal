@@ -1,0 +1,50 @@
+name: ris-nexus
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ris
+      POSTGRES_PASSWORD: ris
+      POSTGRES_DB: risnexus
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ris -d risnexus"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    environment:
+      RIS_DATABASE_URL: postgresql+psycopg2://ris:ris@db:5432/risnexus
+      RIS_JWT_SECRET: ${RIS_JWT_SECRET:-demo-only-secret-change-me}
+      RIS_CORS_ORIGINS: ${RIS_CORS_ORIGINS:-http://localhost:3000}
+      RIS_SEED_DEMO: "1"
+      RIS_DEMO_MODE: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health/db')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:
