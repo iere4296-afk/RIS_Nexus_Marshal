@@ -94,6 +94,18 @@ Bug found and fixed during this phase:
 |---|---|---|
 | Retention stats counted flagged rows but DB rows stayed `KEEP` | `evaluate_retention` mutated rows while streaming a `.scalars()` cursor and never flushed; the caller's `db.refresh()` reloaded stale DB state, discarding the pending change (SQLAlchemy `refresh()` does not autoflush) | materialize candidates with `.scalars().all()` and `db.flush()` after the loop in `app/services/governance.py` |
 
+## GitHub Actions CI
+
+`.github/workflows/ci.yml` — two jobs on push/PR to `main`:
+
+- `Backend`: pip install `-e ".[dev]"`, `ruff check app tests`, `pytest tests/` (pgserver-managed
+  Postgres via `RIS_TEST_PGDATA`).
+- `Frontend`: `npm ci`, `npm run build`.
+
+First run failed collection: `from tests.conftest import auth_header` resolved locally because
+`python -m pytest` puts the working directory on `sys.path`, but not under bare `pytest` in CI.
+Fixed by adding `tests/__init__.py`. Latest run: both jobs green.
+
 ## Not executed in sandbox
 
 - `docker compose up` — no Docker daemon in this sandbox; compose file, Dockerfiles and health
